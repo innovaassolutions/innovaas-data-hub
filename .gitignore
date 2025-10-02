@@ -1,0 +1,33 @@
+# System files
+.DS_Store
+Thumbs.db
+
+# IDE & Editor
+.vscode/
+.idea/
+.cursor/
+.claude/
+.bmad-core/
+
+# Project organization (not needed in repo)
+agents/
+expansion-packs/
+research/
+teams/
+
+# Documentation (keep only essential docs)
+Innovaas Data-Hub Core Step 5 Guide.md
+Ongoing Project Details.md
+PNTAR_DESIGN_SYSTEM copy.md
+IDH-CORE-IMPROVEMENT-PLAN.md
+
+# Docker volumes and data
+volumes/
+timescale_data/
+
+# Environment files
+.env
+.env.local
+
+# Logs
+*.log

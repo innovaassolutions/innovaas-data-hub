@@ -1,0 +1,84 @@
+# Kafka to TimescaleDB Consumer Configuration
+# Reads from unified namespace topics and writes to TimescaleDB
+
+input:
+  kafka:
+    addresses:
+      - "redpanda:29092"
+    topics:
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.sensors.CoilResistance"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.sensors.CurrentDraw"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.sensors.SpindleRPM"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.sensors.Temperature"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.sensors.WireTension"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.vibration.VibrationX"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.vibration.VibrationY"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.vibration.VibrationZ"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.process.CycleActive"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.process.CycleCount"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.production.Efficiency"
+      - "umh.v1.fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01._raw.production.QualityPassRate"
+    consumer_group: "umh-timescaledb-consumer"
+    start_from_oldest: false
+
+pipeline:
+  processors:
+    - bloblang: |
+        # Parse the incoming JSON message
+        let parsed = content().string().parse_json()
+        
+        # Extract topic components from kafka topic name
+        let topic_parts = meta("kafka_topic").split(".")
+        let location = $topic_parts.slice(2, 7).join(".")
+        let virtual_path = $topic_parts.index(8)
+        let tag_name = $topic_parts.index(9)
+        
+        # Get the tag value from the parsed message using dynamic key
+        let raw_value = $parsed.value
+        
+        # Determine if value is boolean or numeric
+        let is_bool = $raw_value.type() == "bool"
+        
+        # Prepare database row
+        root.time = ($parsed.timestamp_ms / 1000).ts_format("2006-01-02T15:04:05.999Z07:00")
+        root.topic = meta("kafka_topic")
+        root.tag_name = $tag_name
+        root.value = if $is_bool { null } else { $raw_value.number() }
+        root.value_bool = if $is_bool { $raw_value } else { null }
+        root.location = $location
+        root.virtual_path = $virtual_path
+        root.source = "idh-core"
+
+output:
+  sql_insert:
+    driver: postgres
+    dsn: "postgres://postgres:password@uns-timescaledb:5432/uns_timeseries?sslmode=disable"
+    table: uns_data
+    columns:
+      - time
+      - topic
+      - tag_name
+      - value
+      - value_bool
+      - location
+      - virtual_path
+      - source
+    args_mapping: |
+      root = [
+        this.time,
+        this.topic,
+        this.tag_name,
+        this.value,
+        this.value_bool,
+        this.location,
+        this.virtual_path,
+        this.source
+      ]
+    max_in_flight: 64
+    batching:
+      count: 100
+      period: "1s"
+
+logger:
+  level: INFO
+  format: logfmt

@@ -1,0 +1,3 @@
+cpppo==4.4.3
+pycomm3==1.2.14
+asyncio-mqtt==0.16.1

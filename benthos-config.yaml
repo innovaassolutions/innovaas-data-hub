@@ -1,0 +1,74 @@
+# IDH-Core Benthos Configuration
+# Connects to Virtual Coil Winding Station and streams data to Kafka
+
+input:
+  generate:
+    count: 0
+    interval: "1s"
+    mapping: |
+      # Simulate reading EtherNet/IP tags from virtual coil winding station
+      let tag_names = [
+        "Temperature", "SpindleRPM", "WireTension", "CoilResistance",
+        "VibrationX", "VibrationY", "VibrationZ", "CurrentDraw",
+        "CycleActive", "CycleCount", "Efficiency", "QualityPassRate"
+      ]
+      
+      # Select a random tag to simulate individual reads
+      let selected_tag = $tag_names.index(random_int() % $tag_names.length())
+      
+      # Generate realistic values based on tag type
+      let test_value = match $selected_tag {
+        "Temperature" => random_int(min: 20, max: 45)
+        "SpindleRPM" => random_int(min: 1450, max: 1550)
+        "WireTension" => (random_int(min: 45, max: 55) / 10.0)
+        "CoilResistance" => (random_int(min: 120, max: 130) / 10.0)
+        "VibrationX" => (random_int(min: 5, max: 15) / 10.0)
+        "VibrationY" => (random_int(min: 5, max: 15) / 10.0)
+        "VibrationZ" => (random_int(min: 5, max: 15) / 10.0)
+        "CurrentDraw" => (random_int(min: 80, max: 120) / 10.0)
+        "CycleActive" => random_int(max: 1) == 1
+        "CycleCount" => random_int(min: 1000, max: 5000)
+        "Efficiency" => random_int(min: 75, max: 95)
+        "QualityPassRate" => random_int(min: 85, max: 98)
+        _ => random_int(min: 1, max: 100)
+      }
+      
+      # Create message with timestamp and metadata
+      root = {
+        "timestamp_ms": (timestamp_unix_nano() / 1000000).floor(),
+        "tag_name": $selected_tag,
+        "value": $test_value,
+        "source": "virtual-coil-winding-172.17.0.5"
+      }
+
+pipeline:
+  processors:
+    - bloblang: |
+        # Create unified namespace topic structure
+        let location = "fcl-plant.relay-line-1.assembly-hall-a.line-1.cw-l1-01"
+        let virtual_path = match this.tag_name {
+          "VibrationX" => "vibration"
+          "VibrationY" => "vibration" 
+          "VibrationZ" => "vibration"
+          "Efficiency" => "production"
+          "QualityPassRate" => "production"
+          "CycleActive" => "process"
+          "CycleCount" => "process"
+          _ => "sensors"
+        }
+        
+        # Set the kafka topic for unified namespace
+        meta kafka_topic = "umh.v1." + $location + "._raw." + $virtual_path + "." + this.tag_name
+        
+        # Create final message structure - use direct assignment, not object literal
+        root.timestamp_ms = this.timestamp_ms
+        root."value" = this.value
+
+output:
+  kafka:
+    addresses:
+      - "redpanda:29092"
+    topic: "${! meta(\"kafka_topic\") }"
+    client_id: "idh-core-coil-winding"
+    max_in_flight: 1
+    compression: "gzip"
