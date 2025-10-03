@@ -1,6 +1,27 @@
 version: '3.8'
 
 services:
+  # TimescaleDB - Time-series database
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: uns-timescaledb
+    environment:
+      POSTGRES_DB: uns_timeseries
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      TIMESCALEDB_TELEMETRY: off
+    ports:
+      - "5433:5432"
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+      - ./scripts/init-timescale.sql:/docker-entrypoint-initdb.d/init-timescale.sql
+    command: ["postgres", "-c", "shared_preload_libraries=timescaledb"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d uns_timeseries"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   # Redpanda - Kafka-compatible message broker
   redpanda:
     image: redpandadata/redpanda:latest
@@ -49,14 +70,16 @@ services:
     depends_on:
       redpanda:
         condition: service_healthy
+      timescaledb:
+        condition: service_healthy
     volumes:
       - ./kafka-to-timescaledb.yaml:/config.yaml:ro
     command: ["run", "/config.yaml"]
-    networks:
-      - default
-      - root_default
     restart: unless-stopped
 
+volumes:
+  timescale_data:
+
 networks:
-  root_default:
-    external: true
+  default:
+    name: idh_network
