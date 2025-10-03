@@ -1,0 +1,40 @@
+name: Deploy to Digital Ocean
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Deploy to Digital Ocean
+      uses: appleboy/ssh-action@master
+      with:
+        host: 159.223.67.162
+        username: root
+        key: ${{ secrets.DO_SSH_KEY }}
+        script: |
+          # Navigate to deployment directory
+          cd /opt/idh-core || mkdir -p /opt/idh-core && cd /opt/idh-core
+          
+          # Clone or pull latest code
+          if [ -d .git ]; then
+            git pull origin main
+          else
+            git clone https://github.com/innovaassolutions/innovaas-data-hub.git .
+          fi
+          
+          # Stop existing containers
+          docker-compose -f docker-compose.yaml down
+          
+          # Start updated containers
+          docker-compose -f docker-compose.yaml up -d
+          
+          # Show status
+          docker-compose -f docker-compose.yaml ps
